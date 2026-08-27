@@ -31,6 +31,7 @@ const CLAUDE_CODE_PACKAGE_DIR = join(REPO_ROOT, 'packages/subagent/subagent-clau
 /** The installation anchor whose dependency surface the preset module fallback mirrors. */
 const INSTALL_ANCHOR = join(REPO_ROOT, 'apps/cli/package.json')
 const MINIMAL_PROMPT = 'You are a helpful software engineer assistant.'
+const GROUNDED_RESPONSE_RULE = 'Keep observed current state, historical artifacts, and inference distinct.'
 const MINIMAL_BASH_DESCRIPTION = `Run commands in a bash shell
 * When invoking this tool, the contents of the "command" parameter does NOT need to be XML-escaped.
 * You don't have access to the internet via this tool.
@@ -216,10 +217,10 @@ describe('the shipped Web composition', () => {
     }
   })
 
-  it('supplies both shipped presets, and only those, from the system root', async () => {
+  it('supplies every shipped preset, and only those, from the system root', async () => {
     const listed = await ctx.agentPresets.list()
 
-    expect(listed.map(preset => preset.id).sort()).toEqual(['code', 'cordis', 'minimal', 'standard'])
+    expect(listed.map(preset => preset.id).sort()).toEqual(['code', 'cordis', 'minimal', 'operator', 'standard'])
     expect(listed.every(preset => preset.trust === 'system')).toBe(true)
     expect(ctx.agentPresets.defaultId).toBe('standard')
   })
@@ -241,6 +242,32 @@ describe('the shipped Web composition', () => {
         'subagent', 'subagent_fork', 'todo_write', 'update_goal', 'web_search',
         'workflow', 'write',
       ])
+      const assembly = await ctx.systemPrompt.assemble({ scope: handle.agent })
+      expect(assembly.sections.find(section => section.name === 'deployment:persona')?.text)
+        .toContain(GROUNDED_RESPONSE_RULE)
+    } finally {
+      await handle.dispose()
+    }
+  })
+
+  it('composes a read-oriented operations agent from `operator`', async () => {
+    const handle = await ctx.agents.create({
+      sessionId: SessionId('preset-operator'),
+      setup: agentCtx => ctx.agentPresets.mount(agentCtx, 'operator').then(() => undefined),
+    })
+    try {
+      expect(toolNames(ctx, handle.agent).filter(name => name !== 'glob' && name !== 'grep')).toEqual([
+        'ask_user_question', 'bash', 'job_kill', 'job_list', 'job_output', 'web_search',
+      ])
+      const assembly = await ctx.systemPrompt.assemble({ scope: handle.agent })
+      const persona = assembly.sections.find(section => section.name === 'deployment:persona')?.text
+      expect(persona).toContain('You are an operations assistant powered by the {{model}} model.')
+      expect(persona).toContain(GROUNDED_RESPONSE_RULE)
+      expect(ctx.agentPresets.serviceFor(handle.agent, 'compaction')).toBeDefined()
+      const tools = toolNames(ctx, handle.agent)
+      for (const absent of ['edit', 'write', 'create_goal', 'subagent', 'workflow']) {
+        expect(tools).not.toContain(absent)
+      }
     } finally {
       await handle.dispose()
     }

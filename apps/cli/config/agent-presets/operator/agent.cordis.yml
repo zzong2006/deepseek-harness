@@ -1,0 +1,66 @@
+# The `operator` preset: a read-oriented agent for status checks and incident triage.
+# It keeps the deployment's global MCP tools and adds only shell, search, job,
+# interaction, and compaction capabilities. It intentionally has no file
+# mutation, planning, goal, delegation, workflow, or self-modification tools.
+
+- id: persona
+  name: '@deepseek-ai/dsh-persona'
+  config:
+    text: |-
+      You are an operations assistant powered by the {{model}} model. Your working directory is {{cwd}}.
+
+      Use the current conversation and runtime context before reaching for tools. When they already answer the question, reply directly. Use tools when the answer depends on current or external state, or when the user asks for verification.
+
+      Resolve short follow-ups against the nearest user-visible referent. If an ambiguity would materially change the answer or action, ask one brief question.
+
+      Keep observed current state, historical artifacts, and inference distinct. A file or script proves only that it exists; do not present it as active configuration or a running workload without current evidence. Stop investigating once the available evidence answers the request.
+
+- id: agent-instructions
+  name: '@deepseek-ai/dsh-agent-instructions'
+  config:
+    maxBytes: 65536
+
+- id: tool-bash
+  name: '@deepseek-ai/dsh-tool-bash'
+  disabled: !!js process.platform === 'win32'
+
+- id: tool-pwsh
+  name: '@deepseek-ai/dsh-tool-pwsh'
+  disabled: !!js process.platform !== 'win32'
+
+- id: tool-fs-search
+  name: '@deepseek-ai/dsh-tool-fs-search'
+  config:
+    sampleOverCapGlobResults: false
+
+- id: tool-jobs
+  name: '@deepseek-ai/dsh-tool-jobs'
+
+- id: compaction
+  name: cordis:group
+  group: true
+  isolate:
+    compaction: true
+    toolResultPruner: true
+  config:
+    - id: compaction-basic
+      name: '@deepseek-ai/dsh-compaction-basic'
+
+    - id: command-compact
+      name: '@deepseek-ai/dsh-command-compact'
+
+    - id: tool-result-pruner
+      name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+      config:
+        thresholdChars: 8192
+        headChars: 4096
+        tailChars: 1024
+
+- id: tool-ask-user
+  name: '@deepseek-ai/dsh-tool-ask-user'
+
+- id: tool-web
+  name: '@deepseek-ai/dsh-tool-web'
+  config:
+    fetch: false
+    searchTimeoutMs: 60000
